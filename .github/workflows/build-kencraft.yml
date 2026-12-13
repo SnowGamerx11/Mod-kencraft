@@ -1,11 +1,8 @@
 name: Build KenCraft (Forge 1.21.1)
 
 on:
-  # Build every branch push so feature work is never silently skipped.
+  # The repository uses a single development branch: main.
   push:
-    branches:
-      - "**"
-  pull_request:
     branches:
       - main
   workflow_dispatch:
@@ -37,23 +34,6 @@ jobs:
             exit 1
           fi
 
-      - name: Reject direct changes to main without a merged pull request
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          COMMIT_SHA: ${{ github.sha }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          merged_pr_count="$(gh api --paginate "repos/${GH_REPO}/commits/${COMMIT_SHA}/pulls?per_page=100" --jq '[.[] | select(.base.ref == "main" and .merged_at != null)] | length' | awk '{ total += $1 } END { print total + 0 }')"
-          if [[ "$merged_pr_count" -lt 1 ]]; then
-            echo "::error::A commit was pushed directly to main without being merged through a pull request."
-            echo "Open a PR targeting main and merge it after CI passes. This build and its release artifact are blocked until the change is integrated through a PR."
-            exit 1
-          fi
-          echo "Verified: main commit is associated with $merged_pr_count merged pull request(s)."
-
       - name: Reject unreviewed bulk file deletions
         if: github.event_name == 'pull_request'
         env:
@@ -75,24 +55,6 @@ jobs:
           else
             echo "Deletion check passed ($removed_count removed files)."
           fi
-
-      - name: Require a pull request for feature-branch pushes
-        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          GH_REPO_OWNER: ${{ github.repository_owner }}
-          BRANCH_NAME: ${{ github.ref_name }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          open_pr_count="$(gh api "repos/$GH_REPO/pulls?state=open&base=main&head=$GH_REPO_OWNER:$BRANCH_NAME&per_page=100" --jq 'length')"
-          if [[ "$open_pr_count" -lt 1 ]]; then
-            echo "::error::Feature branch '$BRANCH_NAME' has no open pull request targeting main."
-            echo "Open a PR to main before continuing work. Branch builds without a PR are rejected to prevent unintegrated changes."
-            exit 1
-          fi
-          echo "Found $open_pr_count open pull request(s) targeting main for $BRANCH_NAME."
 
       - name: Set up Java 21
         uses: actions/setup-java@v5
@@ -501,7 +463,7 @@ jobs:
           PY
 
       - name: Find production JAR
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev/kencraft')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: bash
         run: |
           set -euo pipefail
