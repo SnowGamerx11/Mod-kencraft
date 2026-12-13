@@ -1,98 +1,527 @@
-plugins {
-    id 'java-library'
-    id 'net.neoforged.moddev' version '2.0.74'
+buildscript {
+    repositories {
+        maven { url = 'https://maven.minecraftforge.net/' }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+    dependencies {
+        classpath 'net.minecraftforge.gradle:ForgeGradle:[6.0.47,6.2)'
+    }
 }
+
+apply plugin: 'net.minecraftforge.gradle'
 
 group = mod_group_id
 version = mod_version
 
-repositories {
-    mavenCentral()
-    maven {
-        name = "RedlanceMinecraft"
-        url = uri("https://repo.redlance.org/public")
-    }
-    maven {
-        name = "GeckoLib"
-        url = "https://dl.cloudsmith.io/public/geckolib3/geckolib/maven/"
-        content {
-            includeGroup("software.bernie.geckolib")
-        }
-    }
-}
-
-dependencies {
-    implementation("com.zigythebird.playeranim:PlayerAnimationLibNeo:" + property("pal_version"))
-    implementation("software.bernie.geckolib:geckolib-neoforge-${minecraft_version}:${geckolib_version}")
+base {
+    archivesName = 'KenCraft'
 }
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
-neoForge {
-    version = neo_version
-
-    parchment {
-        mappingsVersion = "2024.11.17"
-        minecraftVersion = minecraft_version
-    }
+minecraft {
+    mappings channel: 'official', version: minecraft_version
 
     runs {
         client {
-            client()
-            systemProperty('neoforged.enabledGameTestNamespaces', mod_id)
+            workingDirectory project.file('run')
+            property 'mixin.env.remapRefMap', 'true'
+            property 'mixin.env.refMapRemappingFile', "${projectDir}/build/createSrgToMcp/output.srg"
+            mods {
+                kencraft {
+                    source sourceSets.main
+                }
+            }
         }
         server {
-            server()
-            systemProperty('neoforged.enabledGameTestNamespaces', mod_id)
-        }
-    }
-
-    mods {
-        "${mod_id}" {
-            sourceSet(sourceSets.main)
+            workingDirectory project.file('run')
+            property 'mixin.env.remapRefMap', 'true'
+            property 'mixin.env.refMapRemappingFile', "${projectDir}/build/createSrgToMcp/output.srg"
+            mods {
+                kencraft {
+                    source sourceSets.main
+                }
+            }
         }
     }
 }
 
-def kenCraftSkinSourceDir = file('src/main/skins')
-def kenCraftDecodedSkinResources = layout.buildDirectory.dir('generated/ken-craft-skins')
+repositories {
+    mavenCentral()
+    maven {
+        name = 'Forge'
+        url = 'https://maven.minecraftforge.net/'
+    }
+    maven {
+        name = 'Minecraft libraries'
+        url = 'https://libraries.minecraft.net/'
+    }
+    maven {
+        name = 'GeckoLib'
+        url = 'https://dl.cloudsmith.io/public/geckolib3/geckolib/maven/'
+        content {
+            includeGroup 'software.bernie.geckolib'
+        }
+    }
+    // Player Animator is published by KosmX. Keep this repository ahead of
+    // Sponge so a temporary Sponge Maven outage cannot block this dependency.
+    maven {
+        name = "KosmX's Maven"
+        url = 'https://maven.kosmx.dev/'
+    }
+    maven {
+        name = 'Sponge'
+        url = 'https://repo.spongepowered.org/repository/maven-public/'
+    }
+    maven {
+        name = 'RedlanceMinecraft'
+        url = 'https://repo.redlance.org/public/'
+    }
+}
+
+configurations {
+    playerAnimatorLibrary {
+        canBeConsumed = false
+        canBeResolved = true
+        transitive = false
+    }
+    compileOnly.extendsFrom(playerAnimatorLibrary)
+}
+
+dependencies {
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+    implementation fg.deobf("software.bernie.geckolib:geckolib-forge-${minecraft_version}:${geckolib_version}")
+    playerAnimatorLibrary fg.deobf("dev.kosmx.player-anim:player-animation-lib-forge:${player_anim_version}")
+    compileOnly 'org.spongepowered:mixin:0.8.5'
+}
+
+def skinSourceDir = file('src/main/skins')
+def generatedSkinResources = layout.buildDirectory.dir('generated/ken-craft-skins')
+def migratedSourceDir = file('src/forge/migrated/java')
+def generatedForgeSources = layout.buildDirectory.dir('generated/sources/forge/main/java')
 
 tasks.register('decodeKenCraftSkins') {
-    inputs.dir(kenCraftSkinSourceDir)
-    outputs.dir(kenCraftDecodedSkinResources)
+    inputs.dir(skinSourceDir)
+    outputs.dir(generatedSkinResources)
     doLast {
-        def outputDir = kenCraftDecodedSkinResources.get().asFile
+        def outputDir = generatedSkinResources.get().asFile
         delete(outputDir)
-        fileTree(kenCraftSkinSourceDir).matching { include '*.png.b64' }.files.each { source ->
+
+        // Only the standalone Kenki Senko and Mitso skins live in this source
+        // directory. The normal assets directory already contains the real
+        // PNG files; legacy *.png.b64 files there are backups/fragments and
+        // must not be decoded as independent images.
+        fileTree(skinSourceDir).matching {
+            include '**/*.png.b64'
+        }.files.each { source ->
+            byte[] decoded = java.util.Base64.getMimeDecoder().decode(source.getText('UTF-8'))
+
             def imageName = source.name.substring(0, source.name.length() - 4)
-            def target = new File(outputDir, "assets/kencraft/textures/entity/${imageName}")
+            def target = new File(outputDir, "assets/kencraft/textures/entity/" + imageName)
             target.parentFile.mkdirs()
-            target.bytes = java.util.Base64.getMimeDecoder().decode(source.text)
+            target.bytes = decoded
         }
     }
 }
 
-sourceSets.main.resources {
-    srcDirs += 'src/main/generated'
-    srcDirs += kenCraftDecodedSkinResources
+tasks.register('prepareForgeMigrationSources') {
+    inputs.dir(migratedSourceDir)
+    outputs.dir(generatedForgeSources)
+    doLast {
+        def outputDir = generatedForgeSources.get().asFile
+        delete(outputDir)
+        fileTree(migratedSourceDir).matching {
+            include '**/*.java'
+        }.files.each { source ->
+            def relative = migratedSourceDir.toPath().relativize(source.toPath()).toString()
+            def target = new File(outputDir, relative)
+            target.parentFile.mkdirs()
+            String code = source.getText('UTF-8')
+
+            code = code
+                .replace('import net.neoforged.bus.api.SubscribeEvent;', 'import net.minecraftforge.eventbus.api.SubscribeEvent;')
+                .replace('import net.neoforged.bus.api.EventPriority;', 'import net.minecraftforge.eventbus.api.EventPriority;')
+                .replace('import net.neoforged.bus.api.IEventBus;', 'import net.minecraftforge.eventbus.api.IEventBus;')
+                .replace('import net.neoforged.api.distmarker.Dist;', 'import net.minecraftforge.api.distmarker.Dist;')
+                .replace('import net.neoforged.fml.common.Mod;', 'import net.minecraftforge.fml.common.Mod;')
+                .replace('import net.neoforged.fml.common.EventBusSubscriber;', 'import net.minecraftforge.fml.common.Mod.EventBusSubscriber;')
+                .replace('import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;', 'import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;')
+                .replace('import net.neoforged.neoforge.common.NeoForge;', 'import net.minecraftforge.common.MinecraftForge;')
+                .replace('NeoForge.EVENT_BUS', 'MinecraftForge.EVENT_BUS')
+                .replace('EventBusSubscriber.Bus.GAME', 'EventBusSubscriber.Bus.FORGE')
+                .replace('EntityTickEvent.Post', 'LivingEvent.LivingTickEvent')
+                .replace('PlayerTickEvent.Post', 'TickEvent.PlayerTickEvent')
+                .replace('ServerTickEvent.Post', 'TickEvent.ServerTickEvent')
+                .replace('ClientTickEvent.Post', 'TickEvent.ClientTickEvent')
+                .replace('LivingDamageEvent.Pre', 'LivingDamageEvent')
+                .replace('net.neoforged.neoforge.event.tick.PlayerTickEvent.Post', 'net.minecraftforge.event.TickEvent.PlayerTickEvent')
+                .replace('net.neoforged.neoforge.event.tick.ServerTickEvent.Post', 'net.minecraftforge.event.TickEvent.ServerTickEvent')
+                .replace('net.neoforged.neoforge.event.tick.ClientTickEvent.Post', 'net.minecraftforge.event.TickEvent.ClientTickEvent')
+                .replace('net.neoforged.neoforge.client.event.ClientTickEvent.Post', 'net.minecraftforge.event.TickEvent.ClientTickEvent')
+                .replace('net.neoforged.neoforge.client.event.ClientTickEvent', 'net.minecraftforge.event.TickEvent')
+                .replace('net.neoforged.neoforge.event.tick.PlayerTickEvent', 'net.minecraftforge.event.TickEvent')
+                .replace('net.neoforged.neoforge.event.tick.ServerTickEvent', 'net.minecraftforge.event.TickEvent')
+                .replace('net.neoforged.neoforge.event.tick.ClientTickEvent', 'net.minecraftforge.event.TickEvent')
+                .replace('net.neoforged.neoforge.event.tick.EntityTickEvent', 'net.minecraftforge.event.entity.living.LivingEvent')
+                .replace('net.neoforged.neoforge.common.DeferredSpawnEggItem', 'net.minecraftforge.common.ForgeSpawnEggItem')
+                .replace('net.neoforged.neoforge.registries.DeferredHolder', 'net.minecraftforge.registries.RegistryObject')
+                .replace('net.neoforged.neoforge.event.tick.PlayerTickEvent', 'net.minecraftforge.event.TickEvent')
+                .replace('net.neoforged.neoforge.event.tick.ServerTickEvent', 'net.minecraftforge.event.TickEvent')
+                .replace('net.neoforged.neoforge.event.tick.ClientTickEvent', 'net.minecraftforge.event.TickEvent')
+                .replace('net.neoforged.neoforge.event.tick.EntityTickEvent', 'net.minecraftforge.event.entity.living.LivingEvent')
+                .replace('net.neoforged.neoforge.', 'net.minecraftforge.')
+                // Forge's tick event is net.minecraftforge.event.TickEvent.
+                .replace('net.minecraftforge.event.tick.TickEvent.', 'net.minecraftforge.event.TickEvent.')
+                .replace('net.neoforged.fml.', 'net.minecraftforge.fml.')
+                .replace('net.neoforged.api.', 'net.minecraftforge.api.')
+                .replace('net.neoforged.bus.', 'net.minecraftforge.eventbus.')
+
+            code = code.replaceAll(/DeferredHolder<[^,]+,\s*/, 'RegistryObject<')
+            code = code.replace('DeferredRegister.Items ITEMS', 'DeferredRegister<Item> ITEMS')
+            code = code.replace('DeferredRegister.createItems(KenCraft.MOD_ID)', 'DeferredRegister.create(ForgeRegistries.ITEMS, KenCraft.MOD_ID)')
+            code = code.replace('DeferredSpawnEggItem', 'ForgeSpawnEggItem')
+            code = code.replaceAll(/new MobEffectInstance\((KenCraftEffects\.[A-Za-z0-9_]+),/, 'new MobEffectInstance($1.getHolder().orElseThrow(),')
+            code = code.replace('ARF_UNIFORM_MATERIAL,', 'ARF_UNIFORM_MATERIAL.getHolder().orElseThrow(),')
+            code = code.replaceAll(/(\w+)\.getContainer\(\)\.setNewDamage\(\1\.getNewDamage\(\) \* ([^;]+)\);/, '$1.setAmount($1.getAmount() * $2);')
+
+            // Capture the full receiver, including chains such as Minecraft.getInstance().player.
+            code = code.replaceAll(/((?:[A-Za-z_$][\w$]*\(\)|[A-Za-z_$][\w$]*)(?:\.(?:[A-Za-z_$][\w$]*\(\)|[A-Za-z_$][\w$]*))*)\.getData\((?:br\.mevis\.kencraft\.data\.)?ModAttachments\.([A-Z0-9_]+)\)/, 'ForgePlayerData.get($1, ModAttachments.$2)')
+            code = code.replaceAll(/((?:[A-Za-z_$][\w$]*\(\)|[A-Za-z_$][\w$]*)(?:\.(?:[A-Za-z_$][\w$]*\(\)|[A-Za-z_$][\w$]*))*)\.setData\((?:br\.mevis\.kencraft\.data\.)?ModAttachments\.([A-Z0-9_]+),/, 'ForgePlayerData.set($1, ModAttachments.$2,')
+            if (code.contains('.getData(ModAttachments.') || code.contains('.setData(ModAttachments.')) {
+                throw new GradleException("Unconverted data attachment in " + relative)
+            }
+            if (code.contains('ForgePlayerData.') && !code.contains('package br.mevis.kencraft.forge.data;')
+                    && !code.contains('import br.mevis.kencraft.forge.data.ForgePlayerData;')) {
+                code = code.replaceFirst(/(?m)^import /, 'import br.mevis.kencraft.forge.data.ForgePlayerData;\nimport ')
+            }
+            if (code.contains('RegistryObject<') && !code.contains('import net.minecraftforge.registries.RegistryObject;')) {
+                code = code.replaceFirst(/(?m)^import /, 'import net.minecraftforge.registries.RegistryObject;\nimport ')
+            }
+            if (code.contains('ForgeRegistries.ITEMS') && !code.contains('import net.minecraftforge.registries.ForgeRegistries;')) {
+                code = code.replaceFirst(/(?m)^import /, 'import net.minecraftforge.registries.ForgeRegistries;\nimport ')
+            }
+            if (code.contains('ModAttachments.') && !code.contains('import br.mevis.kencraft.data.ModAttachments;')) {
+                code = code.replaceFirst(/(?m)^import /, 'import br.mevis.kencraft.data.ModAttachments;\nimport ')
+            }
+            if (code.contains('TickEvent.') && !code.contains('import net.minecraftforge.event.TickEvent;')) {
+                code = code.replaceFirst(/(?m)^import /, 'import net.minecraftforge.event.TickEvent;\nimport ')
+            }
+            if (code.contains('LivingEvent.LivingTickEvent') && !code.contains('import net.minecraftforge.event.entity.living.LivingEvent;')) {
+                code = code.replaceFirst(/(?m)^import /, 'import net.minecraftforge.event.entity.living.LivingEvent;\nimport ')
+            }
+
+            def rewritePlayerTickEntityAccess = { String input ->
+                def methodPattern = java.util.regex.Pattern.compile(/(?m)(public\s+static\s+void\s+\w+\s*\([^)]*TickEvent\.PlayerTickEvent\s+(\w+)[^)]*\)\s*\{)/)
+                def matcher = methodPattern.matcher(input)
+                def output = new StringBuilder()
+                int copiedUntil = 0
+                while (matcher.find()) {
+                    int openingBrace = matcher.end() - 1
+                    int depth = 1
+                    int cursor = openingBrace + 1
+                    while (cursor < input.length() && depth > 0) {
+                        char ch = input.charAt(cursor)
+                        if (ch == '{' as char) depth++
+                        else if (ch == '}' as char) depth--
+                        cursor++
+                    }
+                    String body = input.substring(openingBrace + 1, cursor - 1)
+                    body = body.replace(matcher.group(2) + '.getEntity()', matcher.group(2) + '.player')
+                    output.append(input.substring(copiedUntil, openingBrace + 1)).append(body).append('}')
+                    copiedUntil = cursor
+                    matcher.region(copiedUntil, input.length())
+                }
+                output.append(input.substring(copiedUntil))
+                return output.toString()
+            }
+
+            code = code.replaceAll(/(?m)(public\s+static\s+void\s+\w+\([^)]*TickEvent\.(?:Player|Server|Client)TickEvent\s+(\w+)[^)]*\)\s*\{)/, '$1\n        if ($2.phase != TickEvent.Phase.END) return;')
+            code = rewritePlayerTickEntityAccess(code)
+            target.setText(code, 'UTF-8')
+        }
+    }
 }
 
-// Replace the ${...} placeholders in neoforge.mods.toml with the
-// values from gradle.properties before the resources are packed into the JAR.
+sourceSets {
+    main {
+        java {
+            // Forge implementation is built independently from the archived NeoForge source.
+            srcDirs = [generatedForgeSources, 'src/forge/playeranimator/java']
+        }
+        resources {
+            srcDirs = ['src/main/resources', 'src/forge/resources']
+            srcDir(generatedSkinResources)
+            exclude 'META-INF/neoforge.mods.toml'
+            exclude '**/*.png.b64'
+            exclude '**/rinka_chunks/**'
+        }
+    }
+}
+
 tasks.named('processResources', ProcessResources).configure {
     dependsOn tasks.named('decodeKenCraftSkins')
-    filesMatching('META-INF/neoforge.mods.toml') {
+
+    inputs.properties([
+        mod_id: mod_id,
+        mod_name: mod_name,
+        mod_version: mod_version,
+        mod_license: mod_license,
+        mod_authors: mod_authors,
+        mod_description: mod_description
+    ])
+
+    filesMatching('META-INF/mods.toml') {
         expand(
-            loader_version: loader_version,
             mod_id: mod_id,
-            mod_version: mod_version,
             mod_name: mod_name,
+            mod_version: mod_version,
+            mod_license: mod_license,
             mod_authors: mod_authors,
             mod_description: mod_description
         )
     }
 }
 
+tasks.named('compileJava').configure {
+    dependsOn tasks.named('prepareForgeMigrationSources')
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
+}
+
+jar {
+    // Embed Player Animator's common runtime; the loader-specific bootstrap is
+    // replaced by Forge sources below.
+    from({
+        configurations.playerAnimatorLibrary.collect { dependency ->
+            dependency.isDirectory() ? dependency : zipTree(dependency)
+        }
+    }) {
+        exclude 'META-INF/MANIFEST.MF'
+        exclude 'META-INF/neoforge.mods.toml'
+        exclude 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA'
+        exclude 'dev/kosmx/playerAnim/forge/ForgeClientEvent.class'
+        exclude 'dev/kosmx/playerAnim/impl/neoforge/HelperImpl.class'
+        exclude 'dev/kosmx/playerAnim/minecraftApi/PlayerAnimationAccess*.class'
+        exclude 'dev/kosmx/playerAnim/minecraftApi/PlayerAnimationRegistry.class'
+    }
+
+    manifest {
+        attributes(['MixinConfigs': 'kencraft.mixins.json,playerAnimator-common.mixins.json'])
+    }
+}
+
+// Validate that every original Java source has a migrated counterpart and that
+// the generated Forge source tree contains no remaining NeoForge imports.
+tasks.register('verifyForgeMigrationSources') {
+    dependsOn tasks.named('prepareForgeMigrationSources')
+
+    doLast {
+        def originalRoot = file('src/main/java')
+        def originalSources = fileTree(originalRoot).matching { include '**/*.java' }.files
+        def missingCopies = originalSources.findAll { source ->
+            def relative = originalRoot.toPath().relativize(source.toPath()).toString()
+            !new File(migratedSourceDir, relative).isFile()
+        }
+
+        if (!missingCopies.isEmpty()) {
+            throw new GradleException(
+                'Forge migration is missing source copies: ' +
+                missingCopies.collect { originalRoot.toPath().relativize(it.toPath()) }.join(', ')
+            )
+        }
+
+        // These are deliberate Forge implementations, not stale copies of the NeoForge source.
+        // Every other source must remain byte-for-byte synchronized with src/main/java.
+        def forgeSourceOverrides = [
+            'br/mevis/kencraft/KenCraft.java',
+            'br/mevis/kencraft/client/KenCraftClient.java',
+            'br/mevis/kencraft/client/KenCraftClientEvents.java',
+            'br/mevis/kencraft/client/KenCraftEntityRenderers.java',
+            'br/mevis/kencraft/client/NaturalHumanoidModel.java',
+            'br/mevis/kencraft/client/ArfGeneralRenderer.java',
+            'br/mevis/kencraft/client/ArfInvestigatorRenderer.java',
+            'br/mevis/kencraft/client/KikanLayer.java',
+            'br/mevis/kencraft/client/KenCraftMenuScreens.java',
+            'br/mevis/kencraft/client/KenCraftStatusHud.java',
+            'br/mevis/kencraft/client/KikanSpecialRendererRegistration.java',
+            'br/mevis/kencraft/client/OnokiRenderer.java',
+            'br/mevis/kencraft/client/PlayerLocomotionAnimations.java',
+            'br/mevis/kencraft/client/SpiritualStateClient.java',
+            'br/mevis/kencraft/client/UnarmedCombatAnimations.java',
+            'br/mevis/kencraft/data/ModAttachments.java',
+            'br/mevis/kencraft/event/KenCraftSetCommand.java',
+            'br/mevis/kencraft/event/KenCraftStatEffects.java',
+            'br/mevis/kencraft/event/KenCraftVanillaHostileSpawnBlocker.java',
+            'br/mevis/kencraft/event/ParadiseController.java',
+            'br/mevis/kencraft/event/SpiritualStateTicker.java',
+            'br/mevis/kencraft/mixin/PlayerModelMixin.java'
+        ] as Set
+
+        def missingOverrideCopies = forgeSourceOverrides.findAll { relative ->
+            !new File(originalRoot, relative).isFile() || !new File(migratedSourceDir, relative).isFile()
+        }
+        if (!missingOverrideCopies.isEmpty()) {
+            throw new GradleException(
+                'Declared Forge source overrides are missing from one of the source trees: ' +
+                missingOverrideCopies.join(', ')
+            )
+        }
+
+        def unexpectedDrift = originalSources.findAll { source ->
+            def relative = originalRoot.toPath().relativize(source.toPath()).toString()
+                    .replace(File.separatorChar, '/' as char)
+            def migratedCopy = new File(migratedSourceDir, relative)
+            !forgeSourceOverrides.contains(relative) &&
+                    !java.util.Arrays.equals(source.bytes, migratedCopy.bytes)
+        }.collect { source ->
+            originalRoot.toPath().relativize(source.toPath()).toString()
+                    .replace(File.separatorChar, '/' as char)
+        }
+
+        if (!unexpectedDrift.isEmpty()) {
+            throw new GradleException(
+                'Forge migration source drift detected. Sync these files or document a justified Forge override: ' +
+                unexpectedDrift.join(', ')
+            )
+        }
+
+        def migratedSources = fileTree(migratedSourceDir).matching { include '**/*.java' }.files
+        def generatedSources = fileTree(generatedForgeSources.get().asFile)
+                .matching { include '**/*.java' }.files
+        def expectedGeneratedCount = migratedSources.size()
+
+        if (generatedSources.size() != expectedGeneratedCount) {
+            throw new GradleException(
+                "Forge source generation mismatch: expected ${expectedGeneratedCount}, " +
+                "found ${generatedSources.size()}."
+            )
+        }
+
+        def leftovers = generatedSources.findAll { source ->
+            source.readLines('UTF-8').any { line ->
+                def code = line.trim()
+                code.startsWith('import net.neoforged.') || code.contains('NeoForge.EVENT_BUS')
+            }
+        }
+
+        if (!leftovers.isEmpty()) {
+            throw new GradleException(
+                'Unconverted NeoForge references remain in: ' +
+                leftovers.collect { generatedForgeSources.get().asFile.toPath().relativize(it.toPath()) }.join(', ')
+            )
+        }
+
+        logger.lifecycle(
+            "Forge migration source audit passed: ${originalSources.size()} original sources have copies; " +
+            "${generatedSources.size()} Forge sources will be compiled."
+        )
+    }
+}
+
+tasks.named('compileJava').configure {
+    dependsOn tasks.named('verifyForgeMigrationSources')
+}
+
+
+// Validate the embedded Player Animator payload and reject NeoForge class references.
+tasks.register('verifyPlayerAnimatorForgePort') {
+    dependsOn tasks.named('jar')
+
+    doLast {
+        def jarFile = tasks.named('jar').get().archiveFile.get().asFile
+        def archive = new java.util.zip.ZipFile(jarFile)
+        try {
+            def requiredEntries = [
+                'dev/kosmx/playerAnim/api/layered/ModifierLayer.class',
+                'dev/kosmx/playerAnim/minecraftApi/PlayerAnimationAccess.class',
+                'dev/kosmx/playerAnim/minecraftApi/PlayerAnimationRegistry.class',
+                'dev/kosmx/playerAnim/forge/ForgeClientEvent.class',
+                'dev/kosmx/playerAnim/impl/neoforge/HelperImpl.class',
+                'playerAnimator-common.mixins.json',
+                'META-INF/accesstransformer.cfg',
+                'META-INF/licenses/PLAYER-ANIMATOR-MIT.txt'
+            ]
+            def missingEntries = requiredEntries.findAll { archive.getEntry(it) == null }
+            if (!missingEntries.isEmpty()) {
+                throw new GradleException('Embedded Player Animator files are missing: ' + missingEntries.join(', '))
+            }
+
+            if (archive.getEntry('META-INF/neoforge.mods.toml') != null) {
+                throw new GradleException('NeoForge metadata must not be shipped in the Forge KenCraft JAR.')
+            }
+
+            def manifestEntry = archive.getEntry('META-INF/MANIFEST.MF')
+            if (manifestEntry == null) {
+                throw new GradleException('KenCraft JAR manifest is missing.')
+            }
+            def manifestStream = archive.getInputStream(manifestEntry)
+            def manifest
+            try {
+                manifest = new java.util.jar.Manifest(manifestStream)
+            } finally {
+                manifestStream.close()
+            }
+            def mixinConfigs = (manifest.mainAttributes.getValue('MixinConfigs') ?: '')
+                    .split(',').collect { it.trim() }
+            if (!mixinConfigs.contains('playerAnimator-common.mixins.json')) {
+                throw new GradleException('Player Animator mixin config is not registered in the JAR manifest.')
+            }
+
+            def neoForgeReferences = []
+            archive.entries().each { entry ->
+                if (!entry.isDirectory() && entry.name.endsWith('.class')) {
+                    def input = archive.getInputStream(entry)
+                    def bytes
+                    try {
+                        bytes = input.bytes
+                    } finally {
+                        input.close()
+                    }
+                    def constants = new String(bytes, 'ISO-8859-1')
+                    if (constants.contains('net/neoforged/') || constants.contains('net.neoforged.')) {
+                        neoForgeReferences.add(entry.name)
+                    }
+                }
+            }
+            if (!neoForgeReferences.isEmpty()) {
+                throw new GradleException('NeoForge class references remain in KenCraft JAR: ' +
+                        neoForgeReferences.join(', '))
+            }
+
+            logger.lifecycle('Player Animator Forge port verified: API, Forge bridge, mixins, AT and MIT notice.')
+        } finally {
+            archive.close()
+        }
+    }
+}
+
+
+// Validate the NPC skin files that must be packaged in the runtime JAR.
+tasks.register('verifyNpcSkinAssets') {
+    dependsOn tasks.named('processResources')
+    doLast {
+        def textureRoot = layout.buildDirectory.dir('resources/main/assets/kencraft/textures/entity').get().asFile
+        ['onoki.png', 'akio_ginsho.png', 'rinka_hungry.png'].each { textureName ->
+            def textureFile = new File(textureRoot, textureName)
+            if (!textureFile.isFile()) throw new GradleException("Required NPC skin was not packaged: " + textureFile)
+            def image
+            try {
+                image = javax.imageio.ImageIO.read(textureFile)
+            } catch (Exception error) {
+                throw new GradleException("NPC skin PNG could not be decoded: " + textureFile + " (" + error.message + ")", error)
+            }
+            if (image == null || image.width != 64 || image.height != 64) {
+                throw new GradleException("NPC skin must be a readable 64x64 PNG: " + textureFile)
+            }
+        }
+        logger.lifecycle('NPC skin assets verified: Onoki, Akio Ginsho, and Rinka Hungry (64x64).')
+    }
+}
+tasks.named('jar').configure { dependsOn tasks.named('verifyNpcSkinAssets') }
+
+tasks.named('build').configure {
+    dependsOn tasks.named('verifyPlayerAnimatorForgePort')
 }

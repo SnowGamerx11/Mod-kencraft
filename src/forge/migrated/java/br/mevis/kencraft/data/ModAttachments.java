@@ -5,10 +5,7 @@ import net.minecraftforge.eventbus.api.IEventBus;
 
 import java.util.List;
 
-/**
- * Stable KenCraft data keys. The original Codec schemas and saved names remain
- * unchanged; ForgePlayerData supplies the capability-backed storage.
- */
+/** Stable KenCraft data keys backed by the Forge player capability. */
 public final class ModAttachments {
     private ModAttachments() {}
 
@@ -30,17 +27,19 @@ public final class ModAttachments {
             new ForgePlayerData.Key<>("talent_data", TalentData.DEFAULT, TalentData.CODEC, true);
     public static final ForgePlayerData.Key<ArfMissionData> ARF_MISSION =
             new ForgePlayerData.Key<>("arf_mission", ArfMissionData.DEFAULT, ArfMissionData.CODEC, true);
+    public static final ForgePlayerData.Key<ArfRankProgressData> ARF_RANK_PROGRESS =
+            new ForgePlayerData.Key<>("arf_rank_progress", ArfRankProgressData.DEFAULT, ArfRankProgressData.CODEC, true);
 
     public static final List<ForgePlayerData.Key<?>> ALL = List.of(
             PLAYER_DATA, STORY_PROGRESS, JIO_ANIMATION, KIKAN_ANIMATION,
-            KIKAKOGOU_STATE, CLAN_DATA, SPIRITUAL_STATE, TALENT_DATA, ARF_MISSION);
+            KIKAKOGOU_STATE, CLAN_DATA, SPIRITUAL_STATE, TALENT_DATA, ARF_MISSION, ARF_RANK_PROGRESS);
 
     public static final AttachmentRegistrar ATTACHMENT_TYPES = new AttachmentRegistrar();
 
     public static final class AttachmentRegistrar {
         private AttachmentRegistrar() {}
-        public void register(IEventBus modEventBus) {
-            modEventBus.addListener(ForgePlayerData::registerCapabilities);
+        public void register(IEventBus bus) {
+            bus.addListener(ForgePlayerData::registerCapabilities);
             ForgePlayerData.registerNetwork();
         }
     }

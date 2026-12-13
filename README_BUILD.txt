@@ -1,49 +1,55 @@
-KenCraft — Guia de desenvolvimento e compilação
-================================================
+KenCraft — Guia de compilação Forge
+===================================
 
-Plataforma
-- Minecraft: 1.21.1
-- NeoForge: 21.1.248
+Alvo
+- Minecraft Java: 1.21.1
+- Minecraft Forge: 52.1.20
 - Java: 21
-- Gradle: wrapper do próprio repositório
+- Gradle: 8.8
 - Mod ID: kencraft
-
-Estrutura do código
-- br.mevis.kencraft: inicialização e coordenação dos registros.
-- client: telas, HUD, teclas, renderizadores, modelos e animações.
-- data: attachments, codecs e dados persistentes do jogador e da história.
-- entity: registros de entidades e implementações de NPCs.
-- event: eventos do NeoForge, comandos e regras dos sistemas de jogo.
-- item: itens, materiais de armadura e ovos de invocação.
-- menu: menus de inventário.
-- movement: sistemas de movimentação.
-- world: geração, posicionamento, decoração e loot de estruturas.
-- mixin: integrações pontuais com classes do Minecraft.
+- GeckoLib: 4.9.5
 
 Compilação
-1. Instale um JDK 21.
-2. Na raiz do projeto, execute:
-   ./gradlew clean build
-   No Windows: gradlew.bat clean build
-3. O JAR compilado fica em:
-   build/libs/
+1. Instale JDK 21.
+2. O build executa verifyForgeMigrationSources antes da compilação: confere as cópias das fontes e imports restantes do NeoForge.
+3. Na raiz do projeto, execute:
+   gradle clean build --no-daemon
+4. O JAR fica em build/libs/.
 
-No Android, a compilação pode ser feita pelo GitHub Actions; consulte
-.github/workflows/build-kencraft.yml e baixe o artefato da execução concluída.
+O workflow .github/workflows/build-forge.yml executa a mesma compilação e valida o JAR.
 
-Cuidados de manutenção
-- Não altere nomes/campos de Codec nem a ordem dos valores dos StreamCodec sem
-  uma migração compatível. Isso pode invalidar dados de mundos existentes.
-- Antes de remover uma classe, pesquise todas as referências e eventos inscritos.
-- KenCraftScreen é uma tela legada ainda referenciada por JioClientOverride.
-  KenCraftScreenV2 é a interface ampliada aberta pelo fluxo principal atual.
-  Mantenha ambas até migrar e validar a dependência legada.
-- O hook V2 anima a mão principal; o hook legado anima a mão secundária.
-  Não volte a registrar ambos para a mesma mão, pois as transformações podem
-  se acumular durante RenderHandEvent.
-- Os resets da conversa inicial de Onoki e da Loja de Pontos são fluxos distintos:
-  a conversa inicial mantém custo de 10 XP e a loja mantém custo de 100 XP.
-- Preserve IDs de registro, nomes de attachments, chaves de dados, comandos,
-  diálogos e nomes de recursos para não quebrar mundos e configurações existentes.
+Fontes
+- src/forge/migrated/java contém as fontes migradas usadas no build.
+- O Gradle gera fontes convertidas em build/generated/sources/forge/main/java.
+- src/main/java é a referência da implementação NeoForge original.
+- src/forge/java contém um protótipo anterior e não integra o source set ativo.
+- src/main/resources contém os recursos compartilhados.
+- src/forge/resources contém META-INF/mods.toml.
 
-Este documento descreve a estrutura do código; não substitui testes dentro do jogo.
+Animações
+- GeckoLib continua responsável pelas entidades Geo, partes de Kikan e modelos animados.
+- As animações do jogador usam PlayerKeyframeAnimations, uma implementação interna Forge que lê os JSON de keyframes do KenCraft.
+- O JAR Forge não depende da PAL.
+- O adaptador próprio atende as animações atuais de locomoção e animação do jogador baseadas em posição/rotação. Recursos específicos da PAL — como Molang, pivôs customizados, keyframes de efeitos e blending interoperável — não estão prometidos.
+
+Persistência
+- Os codecs e identificadores de dados devem permanecer estáveis.
+- A ponte Forge lê `neoforge:attachments` dos saves NeoForge e importa os registros KenCraft pelos mesmos codecs.
+- Dados já presentes na capability Forge têm prioridade; a migração não os sobrescreve.
+- O teste com um backup real de mundo NeoForge continua obrigatório.
+- Não alterar chaves salvas ou a ordem dos dados sincronizados sem migração compatível.
+- Testar cópias de mundo em separado; não usar o único save como teste de migração.
+- Testar login, logout, morte, respawn e multiplayer antes de publicar.
+
+Checklist de teste manual
+- Inicialização em perfil Forge limpo.
+- Carregamento do menu principal, HUD e telas.
+- Registros de itens e entidades.
+- NPCs: spawn, atributos, IA, animações e recompensas.
+- Jio, Kikakogou, Kikan, espiritualidade e talentos.
+- Missões ARF/Onoki, comandos e progressão.
+- Estruturas, posicionamento e loot.
+- Salvar/recarregar mundo e dados do jogador.
+- Servidor dedicado com dois clientes.
+
+A validação CI prova a compilação e a estrutura do JAR; não prova esses testes funcionais.
