@@ -20,6 +20,34 @@ public final class PlayerAnimationFirstPersonHooksV2 {
         if (minecraft.player == null || event.getHand() != InteractionHand.MAIN_HAND) return;
 
         var pose = event.getPoseStack();
+
+        // The third-person PlayerModel animation does not drive the separately
+        // rendered first-person arm. Recreate the active punch/kick on that arm.
+        if (minecraft.player.getMainHandItem().isEmpty()
+                && minecraft.player.getOffhandItem().isEmpty()
+                && UnarmedCombatAnimations.isPlaying(minecraft.player)) {
+            String clip = UnarmedCombatAnimations.firstPersonClip(minecraft.player);
+            float p = UnarmedCombatAnimations.firstPersonProgress(
+                    minecraft.player, minecraft.getFrameTime());
+            float windup = 1.0F - smoothStep(0.0F, 0.34F, p);
+            float strike = smoothStep(0.18F, 0.48F, p)
+                    * (1.0F - smoothStep(0.66F, 1.0F, p));
+            float recoil = (float)Math.sin(Math.PI * Math.min(1.0F, Math.max(0.0F, (p - 0.48F) / 0.52F)));
+            if (clip != null && clip.contains("punch")) {
+                float side = clip.endsWith("left") ? -1.0F : 1.0F;
+                pose.translate(side * (0.025D * strike), 0.025D * windup - 0.025D * strike,
+                        -0.11D * windup - 0.24D * strike + 0.025D * recoil);
+                pose.mulPose(Axis.XP.rotationDegrees(18.0F * windup - 42.0F * strike + 5.0F * recoil));
+                pose.mulPose(Axis.YP.rotationDegrees(side * (8.0F * windup - 13.0F * strike)));
+                pose.mulPose(Axis.ZP.rotationDegrees(side * (9.0F * windup + 18.0F * strike)));
+            } else if (clip != null && clip.contains("kick")) {
+                pose.translate(0.0D, -0.025D * strike, -0.08D * strike);
+                pose.mulPose(Axis.XP.rotationDegrees(-12.0F * strike));
+                pose.mulPose(Axis.ZP.rotationDegrees(5.0F * recoil));
+            }
+            return;
+        }
+
         float progress;
         float swing;
 
@@ -84,5 +112,10 @@ public final class PlayerAnimationFirstPersonHooksV2 {
                 pose.mulPose(Axis.ZP.rotationDegrees(30.0F * combo));
             }
         }
+    private static float smoothStep(float edge0, float edge1, float x) {
+        float t = Math.max(0.0F, Math.min(1.0F, (x - edge0) / (edge1 - edge0)));
+        return t * t * (3.0F - 2.0F * t);
+    }
+
     }
 }
