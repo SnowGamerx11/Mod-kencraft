@@ -36,7 +36,7 @@ public final class AodaiSnakeLayer extends RenderLayer<AodaiEntity, net.minecraf
 
         VertexConsumer vertexConsumer = buffers.getBuffer(RenderType.entityCutoutNoCull(TEXTURE));
         model.renderToBuffer(poseStack, vertexConsumer, light,
-                net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY, 1);
+                net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY, 0xFFFFFFFF);
         poseStack.popPose();
     }
 }
