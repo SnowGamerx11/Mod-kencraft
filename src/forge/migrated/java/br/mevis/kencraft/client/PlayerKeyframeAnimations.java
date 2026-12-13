@@ -272,13 +272,28 @@ public final class PlayerKeyframeAnimations {
                 Keyframe previous = frames.get(i - 1);
                 double span = next.time() - previous.time();
                 float alpha = span <= 0.0D ? 1.0F : (float)((time - previous.time()) / span);
+                Keyframe before = frames.get(Math.max(0, i - 2));
+                Keyframe after = frames.get(Math.min(frames.size() - 1, i + 1));
                 return new Keyframe(time,
-                        lerp(previous.x(), next.x(), alpha),
-                        lerp(previous.y(), next.y(), alpha),
-                        lerp(previous.z(), next.z(), alpha));
+                        catmullRom(before.x(), previous.x(), next.x(), after.x(), alpha),
+                        catmullRom(before.y(), previous.y(), next.y(), after.y(), alpha),
+                        catmullRom(before.z(), previous.z(), next.z(), after.z(), alpha));
             }
         }
         return last;
+    }
+
+    private static float catmullRom(float p0, float p1, float p2, float p3, float t) {
+        float t2 = t * t;
+        float t3 = t2 * t;
+        float value = 0.5F * ((2.0F * p1)
+                + (-p0 + p2) * t
+                + (2.0F * p0 - 5.0F * p1 + 4.0F * p2 - p3) * t2
+                + (-p0 + 3.0F * p1 - 3.0F * p2 + p3) * t3);
+        float min = Math.min(p1, p2);
+        float max = Math.max(p1, p2);
+        return Math.max(min - Math.abs(max - min) * 0.15F,
+                Math.min(max + Math.abs(max - min) * 0.15F, value));
     }
 
     private static float lerp(float start, float end, float alpha) {
