@@ -91,6 +91,22 @@ public final class UnarmedCombatAnimations {
         PENDING_HITS.keySet().removeIf(id -> !presentPlayers.contains(id));
     }
 
+    /** Returns the active unarmed clip name for first-person rendering. */
+    public static String firstPersonClip(Player player) {
+        if (player == null) return null;
+        ActiveAnimation active = ACTIVE_ANIMATIONS.get(player.getUUID());
+        if (active == null || elapsedTicks(player, active) >= durationTicks(active.clip())) return null;
+        return active.clip().resourceName();
+    }
+
+    /** Normalized animation time used by the first-person hand renderer. */
+    public static float firstPersonProgress(Player player, float partialTick) {
+        if (player == null) return 0.0F;
+        ActiveAnimation active = ACTIVE_ANIMATIONS.get(player.getUUID());
+        if (active == null) return 0.0F;
+        return clamp(elapsedRenderTicks(player, active, partialTick) / durationTicks(active.clip()));
+    }
+
     public static boolean isPlaying(Player player) {
         if (player == null) return false;
         ActiveAnimation active = ACTIVE_ANIMATIONS.get(player.getUUID());
