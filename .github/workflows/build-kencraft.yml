@@ -37,6 +37,45 @@ jobs:
             exit 1
           fi
 
+      - name: Reject direct changes to main without a merged pull request
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          merged_pr_count="$(gh api --paginate "repos/${GH_REPO}/commits/${COMMIT_SHA}/pulls?per_page=100" --jq '[.[] | select(.base.ref == "main" and .merged_at != null)] | length' | awk '{ total += $1 } END { print total + 0 }')"
+          if [[ "$merged_pr_count" -lt 1 ]]; then
+            echo "::error::A commit was pushed directly to main without being merged through a pull request."
+            echo "Open a PR targeting main and merge it after CI passes. This build and its release artifact are blocked until the change is integrated through a PR."
+            exit 1
+          fi
+          echo "Verified: main commit is associated with $merged_pr_count merged pull request(s)."
+
+      - name: Reject unreviewed bulk file deletions
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          removed_count="$(gh api --paginate "repos/${GH_REPO}/pulls/${PR_NUMBER}/files?per_page=100" --jq '[.[] | select(.status == "removed")] | length' | awk '{ total += $1 } END { print total + 0 }')"
+          if [[ "$removed_count" -gt 10 ]]; then
+            body="$(gh pr view "$PR_NUMBER" --repo "$GH_REPO" --json body --jq '.body')"
+            if ! printf '%s\n' "$body" | awk 'index($0, "ALLOW-BULK-DELETIONS: ") == 1 && length($0) >= 42 { found=1 } END { exit !found }'; then
+              echo "::error::This PR removes $removed_count files. Review every deletion and add a line to the PR description: ALLOW-BULK-DELETIONS: <reason with at least 20 characters>"
+              echo "This safeguard catches accidental whole-tree replacement and dropped features during branch consolidation."
+              exit 1
+            fi
+            echo "Bulk deletion acknowledged in the PR description ($removed_count files)."
+          else
+            echo "Deletion check passed ($removed_count removed files)."
+          fi
+
       - name: Require a pull request for feature-branch pushes
         if: github.event_name == 'push' && github.ref != 'refs/heads/main'
         env:
@@ -47,7 +86,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          open_pr_count="$(gh pr list --repo "$GH_REPO" --state open --base main --head "$GH_REPO_OWNER:$BRANCH_NAME" --json number --jq 'length')"
+          open_pr_count="$(gh api "repos/$GH_REPO/pulls?state=open&base=main&head=$GH_REPO_OWNER:$BRANCH_NAME&per_page=100" --jq 'length')"
           if [[ "$open_pr_count" -lt 1 ]]; then
             echo "::error::Feature branch '$BRANCH_NAME' has no open pull request targeting main."
             echo "Open a PR to main before continuing work. Branch builds without a PR are rejected to prevent unintegrated changes."
