@@ -18,14 +18,9 @@ A branch principal utiliza um único workflow para compilar o Forge 1.21.1 e val
 - Geração de estruturas, posicionamento e loot.
 - Modelos e animações de entidades com GeckoLib.
 - Animações do jogador por keyframes internos do KenCraft.
-- Módulo interno KenCraft FTB: Teams (parties, cargos e permissões), Chunks (claims, proteções, mapa e minimapa) e Essentials (homes, TPA, back, spawn, RTP, warps e kits).
 - Chefes e missões ARF com Yasura (Rank B) e Masaki (treinamento de Kata Kyoka).
 
 A implementação Forge reaproveita os codecs e as chaves de dados originais sempre que possível. Foi adicionada uma ponte de importação para os anexos NeoForge salvos em `neoforge:attachments`, mas a compatibilidade de mundos existentes ainda precisa ser testada com cópias de segurança.
-
-## Módulo interno KenCraft FTB
-
-Teams, Chunks e Essentials fazem parte do próprio KenCraft Forge; não criam um segundo mod ID. O módulo inclui grupos persistentes com cargos de Líder/Oficial/Membro, permissões de equipe e alianças; claims com regras de proteção configuráveis, mapa de territórios e minimapa; além de homes, TPA, back, spawn, RTP, warps e kits. O estado e as lacunas conhecidas estão documentados em KENCRAFT_FTB_PARITY.md.
 
 ## Animações do jogador — substituição interna da PAL
 
